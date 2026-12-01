@@ -16,12 +16,15 @@
 #define X_MIN 10.0
 #define X_MAX 70.0
 
+#define FNAME "temp.txt"   
+
 int read_data(int* n, float x[]);
 float compute_q(float x);
 int check_control(float q);
 float compute_mean(float q[], int n);
 float compute_median(float q[], int n);
 int count_above(float q[], int n);
+int read_from_file(int* n, float x[]); 
 
 int main()
 {
@@ -32,6 +35,7 @@ int main()
     int state;
     int count;
     int stat_n;
+    int mode;  
 
     float x[MAX_N];
     float q[MAX_N];
@@ -42,9 +46,37 @@ int main()
 
     printf("Программа мониторинга реактора: температура сырья\n\n");
 
-    if (read_data(&n, x) == 0)
+ 
+    printf("Выберите режим ввода:\n");
+    printf("1 - ручной ввод измерений\n");
+    printf("2 - чтение из файла %s\n", FNAME);
+    printf("Ваш выбор: ");
+
+    if (scanf("%d", &mode) != 1)
     {
-        printf("Ошибка ввода данных!\n");
+        printf("Ошибка ввода!\n");
+        return 1;
+    }
+
+    if (mode == 1)
+    {
+        if (read_data(&n, x) == 0)
+        {
+            printf("Ошибка ввода данных!\n");
+            return 1;
+        }
+    }
+    else if (mode == 2)
+    {
+        if (read_from_file(&n, x) == 0)
+        {
+            printf("Ошибка чтения файла!\n");
+            return 1;
+        }
+    }
+    else
+    {
+        printf("Неверный режим!\n");
         return 1;
     }
 
@@ -214,3 +246,66 @@ int count_above(float q[], int n)
 
     return count;
 }
+
+
+int read_from_file(int* n, float x[])
+{
+    FILE* f;
+    int i;
+    float val;
+    char word[100];
+    int r;
+
+    f = fopen(FNAME, "rt");
+
+    if (f == NULL)
+    {
+        printf("Ошибка: не удалось открыть файл %s\n", FNAME);
+        return 0;
+    }
+
+    i = 0;
+
+    while (i < MAX_N)
+    {
+        r = fscanf(f, "%f", &val);
+
+        if (r == EOF)
+        {
+            break; 
+        }
+
+        if (r == 0)
+        {
+         
+            r = fscanf(f, "%99s", word);
+            if (r == EOF)
+            {
+                break;
+            }
+            printf("Ошибка в записи: \"%s\" не является числом — пропущена\n", word);
+            continue;
+        }
+
+        if (val < X_MIN || val > X_MAX)
+        {
+            printf("Ошибка в записи: значение %.2f вне диапазона [10;70] — пропущено\n", val);
+            continue;
+        }
+
+        x[i] = val;
+        i++;
+    }
+
+    fclose(f);
+
+    if (i == 0)
+    {
+        printf("Файл %s пуст или не содержит корректных значений\n", FNAME);
+        return 0;
+    }
+
+    *n = i;
+    return 1;
+}
+

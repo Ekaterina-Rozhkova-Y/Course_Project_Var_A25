@@ -1,98 +1,216 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
+#include <stdlib.h>
 #include <locale.h>
+#include <math.h>
 
-int main() {
-    setlocale(LC_ALL, "RUS");
 
-    double x;              // показание датчика
-    double Q;              // индикатор процесса
-    double LCL = 8;        // нижняя граница
-    double UCL = 22;       // верхняя граница
-    double sum = 0;        // сумма всех Q
-    double min = 0;        // минимум
-    double max = 0;        // максимум
-    double avg;            // среднее
-    int count = 0;         // сколько ввели
-    int bad = 0;           // сколько отклонились >20%
-    int i;                 // счётчик цикла
-    int n;                 // сколько чисел введём
+#define MAX_N 50
+#define STAT_N 20
 
-    printf("Введите количество показаний: ");
-    scanf("%d", &n);
+#define UCL 64.32
 
-    //первый цикл: ввод, Q, контроль
-    for (i = 0; i < n; i++) {
-        printf("X%d = ", i + 1);
-        scanf("%lf", &x);
+#define BORDER_LOW 25.0
+#define BORDER_HIGH 45.0
 
-        // кусочная функция Q(x)
-        if (x < 3) {
-            Q = 4 * x;             // x < 3
+#define X_MIN 10.0
+#define X_MAX 70.0
+
+int read_data(int* n, float x[]);
+float compute_q(float x);
+int check_control(float q);
+float compute_mean(float q[], int n);
+float compute_median(float q[], int n);
+int count_above(float q[], int n);
+
+int main()
+{
+    setlocale(LC_ALL, "Russian");
+
+    int n;
+    int i;
+    int state;
+    int count;
+    int stat_n;
+
+    float x[MAX_N];
+    float q[MAX_N];
+
+    float mean;
+    float median;
+    float fraction;
+
+    printf("Программа мониторинга реактора: температура сырья\n\n");
+
+    if (read_data(&n, x) == 0)
+    {
+        printf("Ошибка ввода данных!\n");
+        return 1;
+    }
+
+    printf("\nРезультаты измерений:\n");
+
+    for (i = 0; i < n; i++)
+    {
+        q[i] = compute_q(x[i]);
+
+        state = check_control(q[i]);
+
+        printf("\nИзмерение %d:\n", i + 1);
+        printf("Температура: %.2f C\n", x[i]);
+        printf("Значение Q: %.2f\n", q[i]);
+
+        if (state == 1)
+        {
+            printf("Состояние: сигнал — выше нормы\n");
         }
-        else if (x < 7) {
-            Q = 2 * x + 6;         // 3 <= x < 7
-        }
-        else {
-            Q = x + 13;            // x >= 7
-        }
-
-        count = count + 1;
-        sum = sum + Q;
-
-        // мин и макс
-        if (count == 1) {
-            min = Q;
-            max = Q;
-        }
-        else {
-            if (Q < min) min = Q;
-            if (Q > max) max = Q;
-        }
-
-        // контроль границ
-        printf("Q = %.3f -> ", Q);
-        if (Q < LCL) {
-            printf("ПРЕДУПРЕЖДЕНИЕ (ниже LCL)\n");
-        }
-        else if (Q > UCL) {
-            printf("ПРЕДУПРЕЖДЕНИЕ (выше UCL)\n");
-        }
-        else {
-            printf("НОРМА\n");
+        else
+        {
+            printf("Состояние: в пределах нормы\n");
         }
     }
 
-    avg = sum / count;             // среднее
+    stat_n = (n < STAT_N) ? n : STAT_N;
 
-    // ---- второй цикл: считаем отклонения >20% ----
-    printf("\nВведите те же %d чисел ещё раз:\n", n);
-    for (i = 0; i < n; i++) {
-        printf("X[%d] = ", i + 1);
-        scanf("%lf", &x);
+    mean = compute_mean(q, stat_n);
+    median = compute_median(q, stat_n);
+    count = count_above(q, n);
 
-        if (x < 3) {
-            Q = 4 * x;
-        }
-        else if (x < 7) {
-            Q = 2 * x + 6;
-        }
-        else {
-            Q = x + 13;
-        }
+    fraction = (float)count / n;
 
-        // отклонение от среднего больше 20%
-        if (Q > avg * 1.2 || Q < avg * 0.8) {
-            bad = bad + 1;
-        }
-    }
+    printf("\nСтатистические результаты (интервал Q[1..%d]):\n", stat_n);
 
-    printf("\n      СТАТИСТИКА      \n");
-    printf("Количество : %d\n", count);
-    printf("Среднее    : %.3f\n", avg);
-    printf("Минимум    : %.3f\n", min);
-    printf("Максимум   : %.3f\n", max);
-    printf("Отклонение : %d\n", bad);
+    printf("Среднее арифметическое: %.2f\n", mean);
+    printf("Медиана: %.2f\n", median);
+    printf("Количество значений выше UCL: %d\n", count);
+    printf("Доля значений выше UCL: %.2f\n", fraction);
+    printf("Доля в процентах: %.2f%%\n", fraction * 100);
 
     return 0;
+}
+
+int read_data(int* n, float x[])
+{
+    int i;
+
+    printf("Введите количество измерений (1-%d): ", MAX_N);
+
+    if (scanf("%d", n) != 1)
+    {
+        return 0;
+    }
+
+    if (*n < 1 || *n > MAX_N)
+    {
+        return 0;
+    }
+
+    for (i = 0; i < *n; i++)
+    {
+        printf("Введите температуру %d: ", i + 1);
+
+        if (scanf("%f", &x[i]) != 1)
+        {
+            return 0;
+        }
+
+        if (x[i] < X_MIN || x[i] > X_MAX)
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+float compute_q(float x)
+{
+    if (x < BORDER_LOW)
+    {
+        return 3.0 * (x - 25.0) + 10.0;
+    }
+    else if (x <= BORDER_HIGH)
+    {
+        return 2.0 * sqrt(x - 25.0) + 45.0;
+    }
+    else
+    {
+        return (x - 45.0) * (x - 45.0) / 4.0 + 55.0;
+    }
+}
+
+int check_control(float q)
+{
+    if (q > UCL)
+    {
+        return 1;
+    }
+    else
+    {
+        return 0;
+    }
+}
+
+float compute_mean(float q[], int n)
+{
+    int i;
+    float sum = 0;
+
+    for (i = 0; i < n; i++)
+    {
+        sum = sum + q[i];
+    }
+
+    return sum / n;
+}
+
+float compute_median(float q[], int n)
+{
+    int i;
+    int j;
+    float temp;
+    float a[MAX_N];
+
+    for (i = 0; i < n; i++)
+    {
+        a[i] = q[i];
+    }
+
+    for (i = 0; i < n - 1; i++)
+    {
+        for (j = 0; j < n - 1 - i; j++)
+        {
+            if (a[j] > a[j + 1])
+            {
+                temp = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = temp;
+            }
+        }
+    }
+
+    if (n % 2 == 1)
+    {
+        return a[n / 2];
+    }
+    else
+    {
+        return (a[n / 2 - 1] + a[n / 2]) / 2;
+    }
+}
+
+int count_above(float q[], int n)
+{
+    int i;
+    int count = 0;
+
+    for (i = 0; i < n; i++)
+    {
+        if (q[i] > UCL)
+        {
+            count++;
+        }
+    }
+
+    return count;
 }

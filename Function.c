@@ -1,14 +1,10 @@
 ﻿/**
  * @file Function.c
- * @brief Реализация вычисления Q, контроля и потоковой статистики.
+ * @brief Реализация вычисления Q, контроля, статистики, настроек и потока.
  */
 #define _CRT_SECURE_NO_WARNINGS
 #include "Header.h"
 
- /**
-  * @brief Заполняет параметры контроля значениями по умолчанию.
-  * @param p Указатель на структуру параметров.
-  */
 void params_init(ControlParams* p)
 {
     p->ucl = 64.32f;
@@ -18,12 +14,92 @@ void params_init(ControlParams* p)
     p->x_max = 70.0f;
 }
 
-/**
- * @brief Вычисляет индикатор процесса Q по температуре сырья X.
- * @param x Температура сырья, °C.
- * @param p Параметры контроля.
- * @return Значение Q.
- */
+void params_print(const ControlParams* p)
+{
+    printf("\nТекущие настройки:\n");
+    printf("  Верхняя граница (UCL)                = %.2f\n", p->ucl);
+    printf("  Нижняя граница нормы (BORDER_LOW)    = %.2f\n", p->border_low);
+    printf("  Верхняя граница нормы (BORDER_HIGH)  = %.2f\n", p->border_high);
+    printf("  Минимальная температура (X_MIN)      = %.2f\n", p->x_min);
+    printf("  Максимальная температура (X_MAX)     = %.2f\n", p->x_max);
+}
+
+static void flush_line(void)
+{
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF) {}
+}
+
+int params_set_ucl(ControlParams* p)
+{
+    float v;
+    printf("Новое значение UCL: ");
+    if (scanf("%f", &v) != 1) {
+        flush_line();
+        fprintf(stderr, "Ошибка ввода!\n");
+        return 0;
+    }
+    flush_line();
+    if (v <= 0.0f) {
+        fprintf(stderr, "Ошибка: UCL должен быть положительным!\n");
+        return 0;
+    }
+    p->ucl = v;
+    return 1;
+}
+
+int params_set_borders(ControlParams* p)
+{
+    float low, high;
+    printf("Новая нижняя граница нормы (BORDER_LOW): ");
+    if (scanf("%f", &low) != 1) {
+        flush_line();
+        fprintf(stderr, "Ошибка ввода!\n");
+        return 0;
+    }
+    printf("Новая верхняя граница нормы (BORDER_HIGH): ");
+    if (scanf("%f", &high) != 1) {
+        flush_line();
+        fprintf(stderr, "Ошибка ввода!\n");
+        return 0;
+    }
+    flush_line();
+    if (low >= high) {
+        fprintf(stderr, "Ошибка: BORDER_LOW должен быть меньше BORDER_HIGH!\n");
+        params_init(p);
+        return 0;
+    }
+    p->border_low = low;
+    p->border_high = high;
+    return 1;
+}
+
+int params_set_range(ControlParams* p)
+{
+    float mn, mx;
+    printf("Новая минимальная температура (X_MIN): ");
+    if (scanf("%f", &mn) != 1) {
+        flush_line();
+        fprintf(stderr, "Ошибка ввода!\n");
+        return 0;
+    }
+    printf("Новая максимальная температура (X_MAX): ");
+    if (scanf("%f", &mx) != 1) {
+        flush_line();
+        fprintf(stderr, "Ошибка ввода!\n");
+        return 0;
+    }
+    flush_line();
+    if (mn >= mx) {
+        fprintf(stderr, "Ошибка: X_MIN должен быть меньше X_MAX!\n");
+        params_init(p);
+        return 0;
+    }
+    p->x_min = mn;
+    p->x_max = mx;
+    return 1;
+}
+
 float compute_q(float x, const ControlParams* p)
 {
     if (x < p->border_low) {
@@ -38,21 +114,11 @@ float compute_q(float x, const ControlParams* p)
     }
 }
 
-/**
- * @brief Проверяет состояние процесса по значению Q.
- * @param q Индикатор процесса.
- * @param p Параметры контроля (UCL).
- * @return STATE_ABOVE_UCL, если q > p->ucl, иначе STATE_OK.
- */
 ProcessState check_control(float q, const ControlParams* p)
 {
     return (q > p->ucl) ? STATE_ABOVE_UCL : STATE_OK;
 }
 
-/**
- * @brief Инициализирует накопитель статистики.
- * @param s Указатель на накопитель.
- */
 void stats_init(Stats* s)
 {
     s->count = 0;
@@ -61,12 +127,6 @@ void stats_init(Stats* s)
     s->buf_n = 0;
 }
 
-/**
- * @brief Добавляет одно измерение в накопитель.
- * @param s  Накопитель.
- * @param q  Значение Q.
- * @param st Состояние процесса.
- */
 void stats_add(Stats* s, float q, ProcessState st)
 {
     s->count++;
@@ -75,21 +135,11 @@ void stats_add(Stats* s, float q, ProcessState st)
     if (s->buf_n < STAT_N) s->buf[s->buf_n++] = q;
 }
 
-/**
- * @brief Среднее арифметическое Q по всем измерениям.
- * @param s Накопитель.
- * @return Среднее значение Q.
- */
 double stats_mean(const Stats* s)
 {
     return (s->count > 0) ? s->sum_q / (double)s->count : 0.0;
 }
 
-/**
- * @brief Медиана Q по буферу первых STAT_N значений.
- * @param s Накопитель.
- * @return Медиана Q.
- */
 float stats_median(const Stats* s)
 {
     float a[STAT_N];
@@ -111,21 +161,11 @@ float stats_median(const Stats* s)
     return (n % 2 == 1) ? a[n / 2] : (a[n / 2 - 1] + a[n / 2]) / 2.0f;
 }
 
-/**
- * @brief Доля измерений, у которых Q превысило UCL.
- * @param s Накопитель.
- * @return Доля в диапазоне 0..1.
- */
 double stats_fraction_above(const Stats* s)
 {
     return (s->count > 0) ? (double)s->above_ucl / (double)s->count : 0.0;
 }
 
-/**
- * @brief Проверяет, является ли строка командой выхода из ручного ввода.
- * @param s Строка, введённая пользователем.
- * @return 1, если строка равна "exit" (без учёта регистра и пробелов), иначе 0.
- */
 static int is_exit_command(const char* s)
 {
     char buf[32];
@@ -137,18 +177,11 @@ static int is_exit_command(const char* s)
     return (strcmp(buf, "exit") == 0);
 }
 
-/**
- * @brief Потоково обрабатывает входной поток измерений.
- * @param in   Открытый входной поток.
- * @param name Имя источника для сообщений.
- * @param p    Параметры контроля.
- * @return 0 при успехе, -1 если не прочитано ни одного корректного значения.
- */
 int process_stream(FILE* in, const char* name, const ControlParams* p)
 {
     Stats st;
     char line[256];
-    int idx = 0, skipped = 0;
+    int idx = 0, skipped = 0, over_limit = 0;
 
     stats_init(&st);
 
@@ -177,6 +210,11 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
             continue;
         }
 
+        if (idx >= MAX_N) {
+            over_limit++;
+            continue;
+        }
+
         idx++;
         q = compute_q(x, p);
         state = check_control(q, p);
@@ -186,6 +224,11 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
             (state == STATE_ABOVE_UCL) ? "ВЫШЕ НОРМЫ" : "в пределах нормы");
 
         stats_add(&st, q, state);
+    }
+
+    if (over_limit > 0) {
+        fprintf(stderr, "Достигнут предел N=%d измерений: пропущено %d записей\n",
+            MAX_N, over_limit);
     }
 
     if (idx == 0) {
@@ -203,4 +246,26 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
         fprintf(stderr, "Пропущено записей: %d\n", skipped);
 
     return 0;
+}
+
+int menu_select(void)
+{
+    int mode;
+    printf("\n=== МЕНЮ ===\n");
+    printf("1 - Показать текущие настройки\n");
+    printf("2 - Ввести измерения вручную\n");
+    printf("3 - Прочитать измерения из файла\n");
+    printf("4 - Изменить верхнюю границу (UCL)\n");
+    printf("5 - Изменить границы нормы (BORDER_LOW, BORDER_HIGH)\n");
+    printf("6 - Изменить минимальную и максимальную температуру\n");
+    printf("0 - Выход\n");
+    printf("Выбор: ");
+
+    if (scanf("%d", &mode) != 1) {
+        flush_line();
+        fprintf(stderr, "Ошибка ввода!\n");
+        return -1;
+    }
+    flush_line();
+    return mode;
 }

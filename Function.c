@@ -24,22 +24,14 @@ void params_print(const ControlParams* p)
     printf("  Максимальная температура (X_MAX)     = %.2f\n", p->x_max);
 }
 
-static void flush_line(void)
-{
-    int c;
-    while ((c = getchar()) != '\n' && c != EOF) {}
-}
-
 int params_set_ucl(ControlParams* p)
 {
     float v;
     printf("Новое значение UCL: ");
     if (scanf("%f", &v) != 1) {
-        flush_line();
         fprintf(stderr, "Ошибка ввода!\n");
         return 0;
     }
-    flush_line();
     if (v <= 0.0f) {
         fprintf(stderr, "Ошибка: UCL должен быть положительным!\n");
         return 0;
@@ -53,20 +45,16 @@ int params_set_borders(ControlParams* p)
     float low, high;
     printf("Новая нижняя граница нормы (BORDER_LOW): ");
     if (scanf("%f", &low) != 1) {
-        flush_line();
         fprintf(stderr, "Ошибка ввода!\n");
         return 0;
     }
     printf("Новая верхняя граница нормы (BORDER_HIGH): ");
     if (scanf("%f", &high) != 1) {
-        flush_line();
         fprintf(stderr, "Ошибка ввода!\n");
         return 0;
     }
-    flush_line();
     if (low >= high) {
         fprintf(stderr, "Ошибка: BORDER_LOW должен быть меньше BORDER_HIGH!\n");
-        params_init(p);
         return 0;
     }
     p->border_low = low;
@@ -79,20 +67,16 @@ int params_set_range(ControlParams* p)
     float mn, mx;
     printf("Новая минимальная температура (X_MIN): ");
     if (scanf("%f", &mn) != 1) {
-        flush_line();
         fprintf(stderr, "Ошибка ввода!\n");
         return 0;
     }
     printf("Новая максимальная температура (X_MAX): ");
     if (scanf("%f", &mx) != 1) {
-        flush_line();
         fprintf(stderr, "Ошибка ввода!\n");
         return 0;
     }
-    flush_line();
     if (mn >= mx) {
         fprintf(stderr, "Ошибка: X_MIN должен быть меньше X_MAX!\n");
-        params_init(p);
         return 0;
     }
     p->x_min = mn;
@@ -166,69 +150,70 @@ double stats_fraction_above(const Stats* s)
     return (s->count > 0) ? (double)s->above_ucl / (double)s->count : 0.0;
 }
 
-static int is_exit_command(const char* s)
+void stats_print(const Stats* s)
 {
-    char buf[32];
-    int i = 0;
-    while (*s && isspace((unsigned char)*s)) s++;
-    while (*s && !isspace((unsigned char)*s) && i < 31)
-        buf[i++] = (char)tolower((unsigned char)*s++);
-    buf[i] = '\0';
-    return (strcmp(buf, "exit") == 0);
+    printf("\nСтатистика (Q[1..%d]):\n", s->buf_n);
+    printf("  Среднее арифметическое: %.2f\n", stats_mean(s));
+    printf("  Медиана:                %.2f\n", stats_median(s));
+    printf("  Выше UCL:               %ld (%.2f%%)\n",
+        s->above_ucl, stats_fraction_above(s) * 100.0);
+}
+
+int handle_measurement(float x, const ControlParams* p, Stats* st, int idx)
+{
+    float q;
+    ProcessState state;
+
+    if (x < p->x_min || x > p->x_max) {
+        fprintf(stderr, "Пропуск: X=%.2f вне диапазона [%.2f;%.2f]\n",
+            x, p->x_min, p->x_max);
+        return 0;
+    }
+
+    q = compute_q(x, p);
+    state = check_control(q, p);
+
+    printf("Измерение %d: X=%.2f C, Q=%.2f, UCL=%.2f -> %s\n",
+        idx, x, q, p->ucl,
+        (state == STATE_ABOVE_UCL) ? "ВЫШЕ НОРМЫ" : "в пределах нормы");
+
+    stats_add(st, q, state);
+    return 1;
 }
 
 int process_stream(FILE* in, const char* name, const ControlParams* p)
 {
     Stats st;
-    char line[256];
-    int idx = 0, skipped = 0, over_limit = 0;
+    char buf[256];
+    float x;
+    int idx = 0, skipped = 0;
 
     stats_init(&st);
 
-    while (fgets(line, sizeof(line), in) != NULL) {
-        char* endptr;
-        float x;
-        float q;
-        ProcessState state;
-
-        if (is_exit_command(line)) {
+    while (fscanf(in, "%255s", buf) == 1) {
+        if (buf[0] == 'e' && buf[1] == 'x' && buf[2] == 'i' &&
+            buf[3] == 't' && buf[4] == '\0') {
             printf("Выход из режима ввода.\n");
             break;
         }
 
-        x = (float)strtod(line, &endptr);
-        if (endptr == line || (*endptr != '\0' && *endptr != '\n' && *endptr != '\r')) {
-            fprintf(stderr, "Пропуск: \"%s\" не является числом\n", line);
-            skipped++;
-            continue;
-        }
-
-        if (x < p->x_min || x > p->x_max) {
-            fprintf(stderr, "Пропуск: X=%.2f вне диапазона [%.2f;%.2f]\n",
-                x, p->x_min, p->x_max);
+        if (sscanf(buf, "%f", &x) != 1) {
+            fprintf(stderr, "Пропуск: \"%s\" не является числом\n", buf);
             skipped++;
             continue;
         }
 
         if (idx >= MAX_N) {
-            over_limit++;
-            continue;
+            fprintf(stderr, "Достигнут предел N=%d измерений\n", MAX_N);
+            break;
         }
 
-        idx++;
-        q = compute_q(x, p);
-        state = check_control(q, p);
-
-        printf("Измерение %d: X=%.2f C, Q=%.2f, UCL=%.2f -> %s\n",
-            idx, x, q, p->ucl,
-            (state == STATE_ABOVE_UCL) ? "ВЫШЕ НОРМЫ" : "в пределах нормы");
-
-        stats_add(&st, q, state);
-    }
-
-    if (over_limit > 0) {
-        fprintf(stderr, "Достигнут предел N=%d измерений: пропущено %d записей\n",
-            MAX_N, over_limit);
+        if (handle_measurement(x, p, &st, idx + 1)) {
+            idx++;
+        }
+        else {
+            skipped++;
+        }
     }
 
     if (idx == 0) {
@@ -236,16 +221,32 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
         return -1;
     }
 
-    printf("\nСтатистика (Q[1..%d]):\n", st.buf_n);
-    printf("  Среднее арифметическое: %.2f\n", stats_mean(&st));
-    printf("  Медиана:                %.2f\n", stats_median(&st));
-    printf("  Выше UCL:               %ld (%.2f%%)\n",
-        st.above_ucl, stats_fraction_above(&st) * 100.0);
+    stats_print(&st);
 
     if (skipped > 0)
         fprintf(stderr, "Пропущено записей: %d\n", skipped);
 
     return 0;
+}
+
+int process_file(const char* fname, const ControlParams* p)
+{
+    FILE* f;
+    int res;
+
+    if (fname[0] == '-' && fname[1] == '\0') {
+        return process_stream(stdin, "stdin", p);
+    }
+
+    f = fopen(fname, "rt");
+    if (f == NULL) {
+        fprintf(stderr, "Ошибка: не удалось открыть файл %s\n", fname);
+        return -1;
+    }
+
+    res = process_stream(f, fname, p);
+    fclose(f);
+    return res;
 }
 
 int menu_select(void)
@@ -262,10 +263,9 @@ int menu_select(void)
     printf("Выбор: ");
 
     if (scanf("%d", &mode) != 1) {
-        flush_line();
         fprintf(stderr, "Ошибка ввода!\n");
+        while (getchar() != '\n' && !feof(stdin)) {}
         return -1;
     }
-    flush_line();
     return mode;
 }

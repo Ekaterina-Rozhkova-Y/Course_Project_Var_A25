@@ -86,14 +86,21 @@ int params_set_range(ControlParams* p)
 
 float compute_q(float x, const ControlParams* p)
 {
+    /*
+     * Формула привязана к настраиваемым границам:
+     *   x < border_low            -> линейный участок
+     *   border_low <= x <= border_high -> корневой участок
+     *   x > border_high           -> квадратичный участок
+     * Константы 10, 45, 55 — базовые уровни Q на стыках участков.
+     */
     if (x < p->border_low) {
-        return 3.0f * (x - 25.0f) + 10.0f;
+        return 3.0f * (x - p->border_low) + 10.0f;
     }
     else if (x <= p->border_high) {
-        return 2.0f * (float)sqrt((double)(x - 25.0f)) + 45.0f;
+        return 2.0f * (float)sqrt((double)(x - p->border_low)) + 45.0f;
     }
     else {
-        float d = x - 45.0f;
+        float d = x - p->border_high;
         return d * d / 4.0f + 55.0f;
     }
 }
@@ -109,6 +116,7 @@ void stats_init(Stats* s)
     s->above_ucl = 0;
     s->sum_q = 0.0;
     s->buf_n = 0;
+    s->buf_pos = 0;
 }
 
 void stats_add(Stats* s, float q, ProcessState st)
@@ -116,12 +124,16 @@ void stats_add(Stats* s, float q, ProcessState st)
     s->count++;
     s->sum_q += q;
     if (st == STATE_ABOVE_UCL) s->above_ucl++;
-    if (s->buf_n < STAT_N) s->buf[s->buf_n++] = q;
+
+    /* Кольцевой буфер: храним последние STAT_N значений Q. */
+    s->buf[s->buf_pos] = q;
+    s->buf_pos = (s->buf_pos + 1) % STAT_N;
+    if (s->buf_n < STAT_N) s->buf_n++;
 }
 
 double stats_mean(const Stats* s)
 {
-    return (s->count > 0) ? s->sum_q / (double)s->count : 0.0;
+    return (s->count > 0) ? s->sum_q / s->count : 0.0;
 }
 
 float stats_median(const Stats* s)
@@ -132,6 +144,7 @@ float stats_median(const Stats* s)
     if (n == 0) return 0.0f;
     for (i = 0; i < n; i++) a[i] = s->buf[i];
 
+    /* Сортировка пузырьком (для 1 курса наглядно). */
     for (i = 0; i < n - 1; i++) {
         for (j = 0; j < n - 1 - i; j++) {
             if (a[j] > a[j + 1]) {
@@ -147,12 +160,13 @@ float stats_median(const Stats* s)
 
 double stats_fraction_above(const Stats* s)
 {
-    return (s->count > 0) ? (double)s->above_ucl / (double)s->count : 0.0;
+    return (s->count > 0) ? (double)s->above_ucl / s->count : 0.0;
 }
 
 void stats_print(const Stats* s)
 {
-    printf("\nСтатистика (Q[1..%d]):\n", s->buf_n);
+    printf("\nСтатистика (обработано измерений: %ld, медиана по последним %d):\n",
+        s->count, s->buf_n);
     printf("  Среднее арифметическое: %.2f\n", stats_mean(s));
     printf("  Медиана:                %.2f\n", stats_median(s));
     printf("  Выше UCL:               %ld (%.2f%%)\n",
@@ -197,8 +211,7 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
             break;
         }
 
-        /* Пытаемся преобразовать токен в число.
-           В стиле Source.c: при неудаче — аварийный выход. */
+        /* Пытаемся преобразовать токен в число. */
         if (sscanf(buf, "%f", &x) != 1) {
             fprintf(stderr, "Ошибка: \"%s\" не является числом. Работа прервана.\n", buf);
             break;
@@ -228,7 +241,7 @@ int process_file(const char* fname, const ControlParams* p)
     FILE* f;
     int res;
 
-    if (fname[0] == '-' && fname[1] == '\0') {
+    if (strcmp(fname, "-") == 0) {
         return process_stream(stdin, "stdin", p);
     }
 
@@ -258,7 +271,11 @@ int menu_select(void)
 
     if (scanf("%d", &mode) != 1) {
         fprintf(stderr, "Ошибка ввода!\n");
-        while (getchar() != '\n' && !feof(stdin)) {}
+        while (getchar() != '\n' && !feof(stdin)) { /* discard */ }
+        return -1;
+    }
+    if (mode < 0 || mode > 6) {
+        fprintf(stderr, "Неверный пункт меню!\n");
         return -1;
     }
     return mode;

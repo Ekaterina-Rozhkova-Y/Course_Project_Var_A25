@@ -88,9 +88,9 @@ float compute_q(float x, const ControlParams* p)
 {
     /*
      * Формула привязана к настраиваемым границам:
-     *   x < border_low            -> линейный участок
+     *   x < border_low                 -> линейный участок
      *   border_low <= x <= border_high -> корневой участок
-     *   x > border_high           -> квадратичный участок
+     *   x > border_high                -> квадратичный участок
      * Константы 10, 45, 55 — базовые уровни Q на стыках участков.
      */
     if (x < p->border_low) {
@@ -116,7 +116,6 @@ void stats_init(Stats* s)
     s->above_ucl = 0;
     s->sum_q = 0.0;
     s->buf_n = 0;
-    s->buf_pos = 0;
 }
 
 void stats_add(Stats* s, float q, ProcessState st)
@@ -125,10 +124,8 @@ void stats_add(Stats* s, float q, ProcessState st)
     s->sum_q += q;
     if (st == STATE_ABOVE_UCL) s->above_ucl++;
 
-    /* Кольцевой буфер: храним последние STAT_N значений Q. */
-    s->buf[s->buf_pos] = q;
-    s->buf_pos = (s->buf_pos + 1) % STAT_N;
-    if (s->buf_n < STAT_N) s->buf_n++;
+    /* Буфер медианы: храним первые STAT_N значений Q (Q[1..20]). */
+    if (s->buf_n < STAT_N) s->buf[s->buf_n++] = q;
 }
 
 double stats_mean(const Stats* s)
@@ -165,8 +162,7 @@ double stats_fraction_above(const Stats* s)
 
 void stats_print(const Stats* s)
 {
-    printf("\nСтатистика (обработано измерений: %ld, медиана по последним %d):\n",
-        s->count, s->buf_n);
+    printf("\nСтатистика (Q[1..%d]):\n", s->buf_n);
     printf("  Среднее арифметическое: %.2f\n", stats_mean(s));
     printf("  Медиана:                %.2f\n", stats_median(s));
     printf("  Выше UCL:               %ld (%.2f%%)\n",
@@ -201,6 +197,7 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
     char buf[256];
     float x;
     int idx = 0;
+    int skipped = 0;   /* счётчик пропущенных записей (X вне диапазона) */
 
     stats_init(&st);
 
@@ -211,10 +208,13 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
             break;
         }
 
-        /* Пытаемся преобразовать токен в число. */
+        /*
+         * Нечисловой токен пропускаем с предупреждением в stderr
+         * и продолжаем обработку (README, этап 2, п. 4; тест №5).
+         */
         if (sscanf(buf, "%f", &x) != 1) {
-            fprintf(stderr, "Ошибка: \"%s\" не является числом. Работа прервана.\n", buf);
-            break;
+            fprintf(stderr, "Предупреждение: \"%s\" не является числом, запись пропущена.\n", buf);
+            continue;
         }
 
         if (idx >= MAX_N) {
@@ -225,6 +225,9 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
         if (handle_measurement(x, p, &st, idx + 1)) {
             idx++;
         }
+        else {
+            skipped++;
+        }
     }
 
     if (idx == 0) {
@@ -233,6 +236,11 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
     }
 
     stats_print(&st);
+
+    if (skipped > 0) {
+        printf("Пропущено записей (вне диапазона): %d\n", skipped);
+    }
+
     return 0;
 }
 

@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <locale.h>
 #include <math.h>
+#include <string.h>
 
  /** Размер статистического окна Q[1..20] для медианы и среднего. */
 #define STAT_N 20
@@ -117,10 +118,10 @@ void stats_print(const Stats* s);
 int handle_measurement(float x, const ControlParams* p, Stats* st, int idx);
 
 /**
- * @brief Потоково обрабатывает входной поток измерений.
+ * @brief Потоково обрабатывает входной поток измерений в стиле Source.c.
  *
- * Чтение — через fscanf("%255s") и sscanf("%f"). Выход из ручного ввода —
- * слово "exit". Ошибки выводятся в stderr и пропускаются.
+ * Чтение — через fscanf("%255s") и sscanf("%f").
+ * Выход из ввода — слово "exit" или нечисловой токен (аварийный выход).
  *
  * @param in   Открытый входной поток (файл или stdin).
  * @param name Имя источника для сообщений.

@@ -186,21 +186,22 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
     Stats st;
     char buf[256];
     float x;
-    int idx = 0, skipped = 0;
+    int idx = 0;
 
     stats_init(&st);
 
     while (fscanf(in, "%255s", buf) == 1) {
-        if (buf[0] == 'e' && buf[1] == 'x' && buf[2] == 'i' &&
-            buf[3] == 't' && buf[4] == '\0') {
+        /* Выход по слову exit */
+        if (strcmp(buf, "exit") == 0) {
             printf("Выход из режима ввода.\n");
             break;
         }
 
+        /* Пытаемся преобразовать токен в число.
+           В стиле Source.c: при неудаче — аварийный выход. */
         if (sscanf(buf, "%f", &x) != 1) {
-            fprintf(stderr, "Пропуск: \"%s\" не является числом\n", buf);
-            skipped++;
-            continue;
+            fprintf(stderr, "Ошибка: \"%s\" не является числом. Работа прервана.\n", buf);
+            break;
         }
 
         if (idx >= MAX_N) {
@@ -211,9 +212,6 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
         if (handle_measurement(x, p, &st, idx + 1)) {
             idx++;
         }
-        else {
-            skipped++;
-        }
     }
 
     if (idx == 0) {
@@ -222,10 +220,6 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
     }
 
     stats_print(&st);
-
-    if (skipped > 0)
-        fprintf(stderr, "Пропущено записей: %d\n", skipped);
-
     return 0;
 }
 

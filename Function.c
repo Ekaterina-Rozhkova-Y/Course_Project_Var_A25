@@ -86,13 +86,7 @@ int params_set_range(ControlParams* p)
 
 float compute_q(float x, const ControlParams* p)
 {
-    /*
-     * Формула привязана к настраиваемым границам:
-     *   x < border_low                 -> линейный участок
-     *   border_low <= x <= border_high -> корневой участок
-     *   x > border_high                -> квадратичный участок
-     * Константы 10, 45, 55 — базовые уровни Q на стыках участков.
-     */
+   
     if (x < p->border_low) {
         return 3.0f * (x - p->border_low) + 10.0f;
     }
@@ -124,7 +118,7 @@ void stats_add(Stats* s, float q, ProcessState st)
     s->sum_q += q;
     if (st == STATE_ABOVE_UCL) s->above_ucl++;
 
-    /* Буфер медианы: храним первые STAT_N значений Q (Q[1..20]). */
+    
     if (s->buf_n < STAT_N) s->buf[s->buf_n++] = q;
 }
 
@@ -141,7 +135,7 @@ float stats_median(const Stats* s)
     if (n == 0) return 0.0f;
     for (i = 0; i < n; i++) a[i] = s->buf[i];
 
-    /* Сортировка пузырьком (для 1 курса наглядно). */
+
     for (i = 0; i < n - 1; i++) {
         for (j = 0; j < n - 1 - i; j++) {
             if (a[j] > a[j + 1]) {
@@ -197,21 +191,18 @@ int process_stream(FILE* in, const char* name, const ControlParams* p)
     char buf[256];
     float x;
     int idx = 0;
-    int skipped = 0;   /* счётчик пропущенных записей (X вне диапазона) */
+    int skipped = 0; 
 
     stats_init(&st);
 
     while (fscanf(in, "%255s", buf) == 1) {
-        /* Выход по слову exit */
+
         if (strcmp(buf, "exit") == 0) {
             printf("Выход из режима ввода.\n");
             break;
         }
 
-        /*
-         * Нечисловой токен пропускаем с предупреждением в stderr
-         * и продолжаем обработку (README, этап 2, п. 4; тест №5).
-         */
+     
         if (sscanf(buf, "%f", &x) != 1) {
             fprintf(stderr, "Предупреждение: \"%s\" не является числом, запись пропущена.\n", buf);
             continue;
@@ -279,7 +270,7 @@ int menu_select(void)
 
     if (scanf("%d", &mode) != 1) {
         fprintf(stderr, "Ошибка ввода!\n");
-        while (getchar() != '\n' && !feof(stdin)) { /* discard */ }
+        while (getchar() != '\n' && !feof(stdin)) {  }
         return -1;
     }
     if (mode < 0 || mode > 6) {

@@ -66,12 +66,21 @@ int params_set_ucl(ControlParams* p);
 
 /**
  * @brief Запрашивает и устанавливает BORDER_LOW / BORDER_HIGH.
+ *
+ * Выполняется связная проверка: границы нормы должны быть упорядочены
+ * (BORDER_LOW < BORDER_HIGH) и лежать внутри диапазона X, иначе при
+ * вычислении Q возможно извлечение корня из отрицательного числа.
+ *
  * @return 1 при успехе, 0 при ошибке (новые значения не применяются).
  */
 int params_set_borders(ControlParams* p);
 
 /**
  * @brief Запрашивает и устанавливает X_MIN / X_MAX.
+ *
+ * Выполняется связная проверка: новый диапазон должен содержать текущие
+ * границы нормы, чтобы формула Q оставалась корректной при любых настройках.
+ *
  * @return 1 при успехе, 0 при ошибке (новые значения не применяются).
  */
 int params_set_range(ControlParams* p);
@@ -100,17 +109,21 @@ void stats_init(Stats* s);
 /** @brief Добавляет одно измерение в накопитель статистики. */
 void stats_add(Stats* s, float q, ProcessState st);
 
-/** @brief Среднее арифметическое Q. */
-double stats_mean(const Stats* s);
-
 /** @brief Медиана Q по первым STAT_N значениям (Q[1..20]). */
 float stats_median(const Stats* s);
 
-/** @brief Доля измерений с Q > UCL (0..1). */
-double stats_fraction_above(const Stats* s);
-
 /** @brief Выводит итоговую статистику в stdout. */
 void stats_print(const Stats* s);
+
+/**
+ * @brief Выводит строку результата одного измерения в stdout.
+ * @param idx   Номер измерения.
+ * @param x     Температура сырья.
+ * @param q     Значение индикатора Q.
+ * @param ucl   Верхняя контрольная граница.
+ * @param state Состояние процесса по данному измерению.
+ */
+void print_measurement(int idx, float x, float q, float ucl, ProcessState state);
 
 /**
  * @brief Обрабатывает одно измерение: проверка диапазона, Q, контроль,
@@ -124,12 +137,10 @@ void stats_print(const Stats* s);
 int handle_measurement(float x, const ControlParams* p, Stats* st, int idx);
 
 /**
- * @brief Потоково обрабатывает входной поток измерений.
+ * @brief Потоково обрабатывает входной поток измерений (файл или stdin).
  *
- * Чтение — через fscanf("%255s") и sscanf("%f").
- * Выход из ввода — слово "exit".
- * Нечисловой токен пропускается с предупреждением в stderr,
- * обработка продолжается (в соответствии с README, этап 2, п. 4).
+ * Чтение — напрямую числами: while (fscanf(in, "%f", &x) == 1).
+ * Нечисловой токен или конец потока завершают чтение.
  *
  * @param in   Открытый входной поток (файл или stdin).
  * @param name Имя источника для сообщений.
@@ -137,6 +148,17 @@ int handle_measurement(float x, const ControlParams* p, Stats* st, int idx);
  * @return 0 при успехе, -1 если не прочитано ни одного корректного значения.
  */
 int process_stream(FILE* in, const char* name, const ControlParams* p);
+
+/**
+ * @brief Ручной режим ввода измерений с клавиатуры.
+ *
+ * Токены читаются через scanf("%255s"); слово "exit" завершает ввод,
+ * нечисловой токен пропускается с предупреждением в stderr.
+ *
+ * @param p Параметры контроля.
+ * @return 0 при успехе, -1 если не введено ни одного корректного значения.
+ */
+int manual_input(const ControlParams* p);
 
 /**
  * @brief Открывает файл (или stdin для "-") и запускает process_stream.

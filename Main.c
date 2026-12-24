@@ -28,8 +28,7 @@ int main(int argc, char* argv[])
             break;
 
         case 2:
-            printf("Введите измерения (для выхода введите: exit):\n");
-            process_stream(stdin, "ручной ввод", &params);
+            manual_input(&params);
             break;
 
         case 3: {

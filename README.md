@@ -129,7 +129,7 @@ $X$ — показание датчика температуры сырья, в�
 | `ControlParams` | `ucl`, `border_low`, `border_high`, `x_min`, `x_max` | `struct ControlParams` |
 | `ProcessState` | Состояние: `STATE_OK` / `STATE_ABOVE_UCL` | `enum ProcessState` |
 | `Stats` | Счётчик `count`, `above_ucl`, сумма `sum_q`, буфер первых `STAT_N` значений `buf[STAT_N]` | `struct Stats` |
-| `STAT_N` | Размер окна для среднего и медианы | `#define STAT_N 20` |
+| `STAT_N` | Размер буфера медианы — первые 20 значений Q (Q[1..20]) | `#define STAT_N 20` |
 | `MAX_N` | Максимальное количество измерений | `#define MAX_N 50` |
 
 ---

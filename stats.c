@@ -156,13 +156,12 @@ void stats_print(const double* data, int n, double ucl)
 }
 
 /* Диагностика: все функции модуля массива из лабораторной
- * работают с накопленным Q. */
+ * работают с накопленным Q (без ввода с клавиатуры). */
 void stats_demo(const DynArray* q)
 {
     double* copy;
     double y;
     int n, i, idx, res_size;
-    double tmp[5];
     double* res;
 
     if (q == NULL || q->n == 0)
@@ -180,7 +179,20 @@ void stats_demo(const DynArray* q)
 
     printf("sum_array: сумма Q = %.4f\n", sum_array(q->data, n));
 
-    printf("findMinimum: минимум Q = %.4f\n", findMinimum(q->data, n));
+    y = findMinimum(q->data, n);
+    printf("findMinimum: минимум Q = %.4f\n", y);
+
+    idx = find_element(q->data, n, y);
+
+    if (idx != -1)
+    {
+        printf("find_element (минимум %.4f): индекс %d (номер %d)\n",
+            y, idx, idx + 1);
+    }
+    else
+    {
+        printf("find_element: элемент не найден.\n");
+    }
 
     idx = find_last_negative_multiple_of_3(q->data, n);
 
@@ -193,19 +205,18 @@ void stats_demo(const DynArray* q)
         printf("find_last_negative_multiple_of_3: отрицательных, кратных 3, нет\n");
     }
 
-    y = findMinimum(q->data, n);
     res = copy_until_y(q->data, n, y, &res_size);
 
     if (res != NULL)
     {
-        printf("copy_until_y (до первого %.4f):\n", y);
+        printf("copy_until_y (до минимума %.4f):\n", y);
         print_array(res, res_size);
-        printf("Размер результата: %d\n", res_size);
+        printf("Число скопированных: %d\n", res_size);
         free(res);
     }
     else
     {
-        printf("copy_until_y: минимум в начале — серия пустая\n");
+        printf("copy_until_y: пустой результат или ошибка памяти\n");
     }
 
     copy = (double*)malloc((size_t)n * sizeof(double));
@@ -222,34 +233,5 @@ void stats_demo(const DynArray* q)
         print_array(copy, n);
 
         free(copy);
-    }
-
-    printf("input_array: введите 5 чисел:\n");
-
-    if (input_array(tmp, 5))
-    {
-        printf("Введённый массив:\n");
-        print_array(tmp, 5);
-    }
-    else
-    {
-        printf("Ошибка ввода.\n");
-    }
-
-    printf("find_element: введите искомое значение Q: ");
-
-    if (scanf("%lf", &y) == 1)
-    {
-        idx = find_element(q->data, n, y);
-
-        if (idx != -1)
-        {
-            printf("Найдено по индексу %d (номер измерения %d)\n",
-                idx, idx + 1);
-        }
-        else
-        {
-            printf("Такого значения Q нет.\n");
-        }
     }
 }

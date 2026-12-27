@@ -1,12 +1,34 @@
-﻿/**
+﻿#define _CRT_SECURE_NO_WARNINGS
+
+/**
  * @file Function.c
- * @brief Реализация вычисления Q, контроля, статистики, настроек и потоков ввода.
+ * @brief Модули настроек и потокового мониторинга.
+ *
+ * Мониторинг только наполняет массив Q (DynArray из лабораторного
+ * модуля) и возвращает его вызывающей функции; вычисление и вывод
+ * статистики выполняются статистическим модулем по интерфейсу
+ * (const double* data, int n).
  */
-#define _CRT_SECURE_NO_WARNINGS
+
 #include "Header.h"
+#include "stats.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+ /* ============================================================
+  * Модуль настроек
+  * ============================================================ */
 
 void params_init(ControlParams* p)
 {
+    if (p == NULL)
+    {
+        return;
+    }
+
     p->ucl = 64.32f;
     p->border_low = 25.0f;
     p->border_high = 45.0f;
@@ -16,99 +38,147 @@ void params_init(ControlParams* p)
 
 void params_print(const ControlParams* p)
 {
-    printf("\nТекущие настройки:\n");
-    printf("  Верхняя граница (UCL)                = %.2f\n", p->ucl);
-    printf("  Нижняя граница нормы (BORDER_LOW)    = %.2f\n", p->border_low);
-    printf("  Верхняя граница нормы (BORDER_HIGH)  = %.2f\n", p->border_high);
-    printf("  Минимальная температура (X_MIN)      = %.2f\n", p->x_min);
-    printf("  Максимальная температура (X_MAX)     = %.2f\n", p->x_max);
+    if (p == NULL)
+    {
+        return;
+    }
+
+    printf("Текущие параметры контроля:\n");
+    printf("  UCL          = %.2f\n", p->ucl);
+    printf("  BORDER_LOW   = %.2f (граница нормы по X)\n", p->border_low);
+    printf("  BORDER_HIGH  = %.2f (граница нормы по X)\n", p->border_high);
+    printf("  X_MIN..X_MAX = %.2f..%.2f (допустимый диапазон X)\n",
+        p->x_min, p->x_max);
 }
 
 int params_set_ucl(ControlParams* p)
 {
-    float v;
-    printf("Новое значение UCL: ");
-    if (scanf("%f", &v) != 1) {
-        fprintf(stderr, "Ошибка ввода!\n");
-        while (getchar() != '\n' && !feof(stdin)) {}
+    double v;
+
+    if (p == NULL)
+    {
         return 0;
     }
-    if (v <= 0.0f) {
-        fprintf(stderr, "Ошибка: UCL должен быть положительным!\n");
+
+    printf("Введите новое значение UCL: ");
+
+    if (scanf("%lf", &v) != 1)
+    {
+        int c;
+        while ((c = getchar()) != '\n' && c != EOF) {}
+        fprintf(stderr, "Ошибка: нечисловой ввод, UCL не изменён\n");
         return 0;
     }
-    p->ucl = v;
+
+    if (v <= 0.0)
+    {
+        fprintf(stderr, "Ошибка: UCL должен быть положительным\n");
+        return 0;
+    }
+
+    p->ucl = (float)v;
+
+    printf("UCL обновлён: %.2f\n", p->ucl);
+
     return 1;
 }
 
 int params_set_borders(ControlParams* p)
 {
-    float low, high;
-    printf("Новая нижняя граница нормы (BORDER_LOW): ");
-    if (scanf("%f", &low) != 1) {
-        fprintf(stderr, "Ошибка ввода!\n");
-        while (getchar() != '\n' && !feof(stdin)) {}
+    double lo, hi;
+
+    if (p == NULL)
+    {
         return 0;
     }
-    printf("Новая верхняя граница нормы (BORDER_HIGH): ");
-    if (scanf("%f", &high) != 1) {
-        fprintf(stderr, "Ошибка ввода!\n");
-        while (getchar() != '\n' && !feof(stdin)) {}
+
+    printf("Введите новые границы нормы BORDER_LOW и BORDER_HIGH: ");
+
+    if (scanf("%lf %lf", &lo, &hi) != 2)
+    {
+        int c;
+        while ((c = getchar()) != '\n' && c != EOF) {}
+        fprintf(stderr, "Ошибка: нечисловой ввод, границы не изменены\n");
         return 0;
     }
-    if (low >= high) {
-        fprintf(stderr, "Ошибка: BORDER_LOW должен быть меньше BORDER_HIGH!\n");
+
+    /* Связная проверка: границы нормы упорядочены и лежат внутри
+     * диапазона X, иначе формула Q некорректна (корень из
+     * отрицательного числа). */
+    if (lo >= hi || lo < p->x_min || hi > p->x_max)
+    {
+        fprintf(stderr,
+            "Ошибка: требуется BORDER_LOW < BORDER_HIGH и обе границы "
+            "внутри [%.2f; %.2f]\n", p->x_min, p->x_max);
         return 0;
     }
-    if (low < p->x_min || high > p->x_max) {
-        fprintf(stderr, "Ошибка: границы нормы должны лежать внутри диапазона X!\n");
-        return 0;
-    }
-    p->border_low = low;
-    p->border_high = high;
+
+    p->border_low = (float)lo;
+    p->border_high = (float)hi;
+
+    printf("Границы нормы обновлены: %.2f..%.2f\n", lo, hi);
+
     return 1;
 }
 
 int params_set_range(ControlParams* p)
 {
-    float mn, mx;
-    printf("Новая минимальная температура (X_MIN): ");
-    if (scanf("%f", &mn) != 1) {
-        fprintf(stderr, "Ошибка ввода!\n");
-        while (getchar() != '\n' && !feof(stdin)) {}
+    double mn, mx;
+
+    if (p == NULL)
+    {
         return 0;
     }
-    printf("Новая максимальная температура (X_MAX): ");
-    if (scanf("%f", &mx) != 1) {
-        fprintf(stderr, "Ошибка ввода!\n");
-        while (getchar() != '\n' && !feof(stdin)) {}
+
+    printf("Введите новый диапазон X_MIN и X_MAX: ");
+
+    if (scanf("%lf %lf", &mn, &mx) != 2)
+    {
+        int c;
+        while ((c = getchar()) != '\n' && c != EOF) {}
+        fprintf(stderr, "Ошибка: нечисловой ввод, диапазон не изменён\n");
         return 0;
     }
-    if (mn >= mx) {
-        fprintf(stderr, "Ошибка: X_MIN должен быть меньше X_MAX!\n");
+
+    /* Связная проверка: новый диапазон содержит текущие границы
+     * нормы, чтобы формула Q оставалась корректной. */
+    if (mn >= mx || mn > p->border_low || mx < p->border_high)
+    {
+        fprintf(stderr,
+            "Ошибка: требуется X_MIN < X_MAX и диапазон содержит "
+            "границы нормы [%.2f; %.2f]\n",
+            p->border_low, p->border_high);
         return 0;
     }
-    if (p->border_low < mn || p->border_high > mx) {
-        fprintf(stderr, "Ошибка: новый диапазон должен содержать границы нормы!\n");
-        return 0;
-    }
-    p->x_min = mn;
-    p->x_max = mx;
+
+    p->x_min = (float)mn;
+    p->x_max = (float)mx;
+
+    printf("Диапазон X обновлён: %.2f..%.2f\n", mn, mx);
+
     return 1;
 }
 
+/* ============================================================
+ * Модуль мониторинга (потоковая обработка)
+ * ============================================================ */
+
 float compute_q(float x, const ControlParams* p)
 {
-    if (x < p->border_low) {
-        return 3.0f * (x - p->border_low) + 10.0f;
+    float lo = p->border_low;
+    float hi = p->border_high;
+
+    if (x < lo)
+    {
+        return 3.0f * (x - lo) + 10.0f;
     }
-    else if (x <= p->border_high) {
-        return 2.0f * (float)sqrt((double)(x - p->border_low)) + 45.0f;
+
+    if (x <= hi)
+    {
+        return 2.0f * sqrtf(x - lo) + 45.0f;
     }
-    else {
-        float d = x - p->border_high;
-        return d * d / 4.0f + 55.0f;
-    }
+
+    return (x - hi) * (x - hi) / 4.0f + 55.0f;
 }
 
 ProcessState check_control(float q, const ControlParams* p)
@@ -116,213 +186,200 @@ ProcessState check_control(float q, const ControlParams* p)
     return (q > p->ucl) ? STATE_ABOVE_UCL : STATE_OK;
 }
 
-void stats_init(Stats* s)
-{
-    s->count = 0;
-    s->above_ucl = 0;
-    s->sum_q = 0.0;
-    s->buf_n = 0;
-}
-
-void stats_add(Stats* s, float q, ProcessState st)
-{
-    s->count++;
-    s->sum_q += q;
-    if (st == STATE_ABOVE_UCL) s->above_ucl++;
-
-    if (s->buf_n < STAT_N) s->buf[s->buf_n++] = q;
-}
-
-float stats_median(const Stats* s)
-{
-    float a[STAT_N];
-    int n = s->buf_n, i, j;
-
-    if (n == 0) return 0.0f;
-    for (i = 0; i < n; i++) a[i] = s->buf[i];
-
-    for (i = 0; i < n - 1; i++) {
-        for (j = 0; j < n - 1 - i; j++) {
-            if (a[j] > a[j + 1]) {
-                float t = a[j];
-                a[j] = a[j + 1];
-                a[j + 1] = t;
-            }
-        }
-    }
-
-    return (n % 2 == 1) ? a[n / 2] : (a[n / 2 - 1] + a[n / 2]) / 2.0f;
-}
-
-void stats_print(const Stats* s)
-{
-    double mean = 0.0;
-    double fraction = 0.0;
-
-    if (s->count > 0) {
-        mean = s->sum_q / s->count;
-        fraction = (double)s->above_ucl / s->count;
-    }
-
-    printf("\nСтатистика (Q[1..%d]):\n", s->buf_n);
-    printf("  Среднее арифметическое: %.2f\n", mean);
-    printf("  Медиана:                %.2f\n", stats_median(s));
-    printf("  Выше UCL:               %ld (%.2f%%)\n",
-        s->above_ucl, fraction * 100.0);
-}
-
 void print_measurement(int idx, float x, float q, float ucl, ProcessState state)
 {
-    printf("Измерение %d: X=%.2f C, Q=%.2f, UCL=%.2f -> %s\n",
+    printf("N=%d | X = %8.2f | Q = %8.2f | UCL = %.2f | %s\n",
         idx, x, q, ucl,
         (state == STATE_ABOVE_UCL) ? "ВЫШЕ НОРМЫ" : "в пределах нормы");
 }
 
-int handle_measurement(float x, const ControlParams* p, Stats* st, int idx)
+int handle_measurement(float x, const ControlParams* p, DynArray* q, int idx)
 {
-    float q;
-    ProcessState state;
+    float cur_q;
 
-    if (x < p->x_min || x > p->x_max) {
-        fprintf(stderr, "Пропуск: X=%.2f вне диапазона [%.2f;%.2f]\n",
+    if (p == NULL || q == NULL)
+    {
+        return 0;
+    }
+
+    /* Значение вне диапазона пропускается (не участвует ни в Q,
+     * ни в контроле, ни в статистике). */
+    if (x < p->x_min || x > p->x_max)
+    {
+        fprintf(stderr, "Пропуск: X = %.2f вне диапазона [%.2f; %.2f]\n",
             x, p->x_min, p->x_max);
         return 0;
     }
 
-    q = compute_q(x, p);
-    state = check_control(q, p);
-    print_measurement(idx, x, q, p->ucl, state);
-    stats_add(st, q, state);
+    cur_q = compute_q(x, p);
+    print_measurement(idx, x, cur_q, p->ucl, check_control(cur_q, p));
+
+    /* Накопление Q в массиве (ёмкость растёт удвоением). */
+    if (dyn_push(q, (double)cur_q) != 0)
+    {
+        fprintf(stderr, "Ошибка памяти: значение Q не добавлено в массив\n");
+        return 0;
+    }
+
     return 1;
 }
 
-int process_stream(FILE* in, const char* name, const ControlParams* p)
+int process_stream(FILE* in, const char* name, const ControlParams* p,
+    DynArray* q, int* skipped)
 {
-    Stats st;
     float x;
     int idx = 0;
-    int skipped = 0;
+    int skip = 0;
 
-    stats_init(&st);
-
-    while (fscanf(in, "%f", &x) == 1) {
-        if (idx >= MAX_N) {
-            fprintf(stderr, "Достигнут предел N=%d измерений\n", MAX_N);
-            break;
-        }
-
-        if (handle_measurement(x, p, &st, idx + 1)) {
-            idx++;
-        }
-        else {
-            skipped++;
-        }
-    }
-
-    if (idx == 0) {
-        fprintf(stderr, "Источник %s не содержит корректных значений\n", name);
+    if (in == NULL || p == NULL || q == NULL || skipped == NULL)
+    {
         return -1;
     }
 
-    stats_print(&st);
-
-    if (skipped > 0) {
-        printf("Пропущено записей (вне диапазона): %d\n", skipped);
+    if (name != NULL)
+    {
+        printf("Источник: %s\n", name);
     }
 
-    return 0;
-}
-
-int manual_input(const ControlParams* p)
-{
-    Stats st;
-    char buf[256];
-    float x;
-    int idx = 0;
-    int skipped = 0;
-
-    stats_init(&st);
-    printf("Введите измерения (для выхода введите: exit):\n");
-
-    while (scanf("%255s", buf) == 1) {
-        if (strcmp(buf, "exit") == 0) {
-            printf("Выход из режима ввода.\n");
+    /* Потоковое чтение: файл не загружается в память целиком,
+     * числа читаются по одному до EOF или нечислового токена. */
+    while (fscanf(in, "%f", &x) == 1)
+    {
+        if (idx >= MAX_N)
+        {
+            fprintf(stderr,
+                "Достигнут предел количества измерений N=%d\n", MAX_N);
             break;
         }
 
-        if (sscanf(buf, "%f", &x) != 1) {
-            fprintf(stderr, "Предупреждение: \"%s\" не является числом, запись пропущена.\n", buf);
+        idx++;
+
+        if (handle_measurement(x, p, q, idx))
+        {
             continue;
         }
 
-        if (idx >= MAX_N) {
-            fprintf(stderr, "Достигнут предел N=%d измерений\n", MAX_N);
+        skip++;
+    }
+
+    *skipped = skip;
+
+    /* Мониторинг не печатает статистику: массив и n отдаются
+     * вызывающей функции. */
+    return (q->n > 0) ? 0 : -1;
+}
+
+int manual_input(const ControlParams* p, DynArray* q, int* skipped)
+{
+    char token[256];
+    float x;
+    int idx = 0;
+    int skip = 0;
+
+    if (p == NULL || q == NULL || skipped == NULL)
+    {
+        return -1;
+    }
+
+    printf("Ручной ввод: вводите измерения X по одному.\n");
+    printf("Слово \"exit\" завершает ввод.\n");
+
+    for (;;)
+    {
+        if (idx >= MAX_N)
+        {
+            fprintf(stderr,
+                "Достигнут предел количества измерений N=%d\n", MAX_N);
             break;
         }
 
-        if (handle_measurement(x, p, &st, idx + 1)) {
-            idx++;
+        printf("X (или exit): ");
+
+        if (scanf("%255s", token) != 1)
+        {
+            break;
         }
-        else {
-            skipped++;
+
+        if (strcmp(token, "exit") == 0)
+        {
+            break;
         }
+
+        if (sscanf(token, "%f", &x) != 1)
+        {
+            fprintf(stderr, "Предупреждение: \"%s\" — не число, пропущено\n",
+                token);
+            skip++;
+            continue;
+        }
+
+        idx++;
+
+        if (handle_measurement(x, p, q, idx))
+        {
+            continue;
+        }
+
+        skip++;
     }
 
-    if (idx == 0) {
-        fprintf(stderr, "Не введено ни одного корректного значения\n");
-        return -1;
-    }
+    *skipped = skip;
 
-    stats_print(&st);
-
-    if (skipped > 0) {
-        printf("Пропущено записей (вне диапазона): %d\n", skipped);
-    }
-
-    return 0;
+    return (q->n > 0) ? 0 : -1;
 }
 
-int process_file(const char* fname, const ControlParams* p)
+int process_file(const char* fname, const ControlParams* p,
+    DynArray* q, int* skipped)
 {
     FILE* f;
-    int res;
+    int rc;
 
-    if (strcmp(fname, "-") == 0) {
-        return process_stream(stdin, "stdin", p);
-    }
-
-    f = fopen(fname, "rt");
-    if (f == NULL) {
-        fprintf(stderr, "Ошибка: не удалось открыть файл %s\n", fname);
+    if (fname == NULL || p == NULL || q == NULL || skipped == NULL)
+    {
         return -1;
     }
 
-    res = process_stream(f, fname, p);
+    if (strcmp(fname, "-") == 0)
+    {
+        return process_stream(stdin, "stdin", p, q, skipped);
+    }
+
+    f = fopen(fname, "r");
+
+    if (f == NULL)
+    {
+        fprintf(stderr, "Ошибка: файл \"%s\" не открывается\n", fname);
+        return -1;
+    }
+
+    rc = process_stream(f, fname, p, q, skipped);
     fclose(f);
-    return res;
+
+    return rc;
 }
 
 int menu_select(void)
 {
-    int mode;
-    printf("\n=== МЕНЮ ===\n");
-    printf("1 - Показать текущие настройки\n");
-    printf("2 - Ввести измерения вручную\n");
-    printf("3 - Прочитать измерения из файла\n");
-    printf("4 - Изменить верхнюю границу (UCL)\n");
-    printf("5 - Изменить границы нормы (BORDER_LOW, BORDER_HIGH)\n");
-    printf("6 - Изменить минимальную и максимальную температуру\n");
-    printf("0 - Выход\n");
-    printf("Выбор: ");
+    int item;
 
-    if (scanf("%d", &mode) != 1) {
-        fprintf(stderr, "Ошибка ввода!\n");
-        while (getchar() != '\n' && !feof(stdin)) {}
+    printf("\n===== Мониторинг реактора =====\n");
+    printf("1 - Текущие параметры контроля\n");
+    printf("2 - Ручной ввод измерений\n");
+    printf("3 - Обработка файла измерений\n");
+    printf("4 - Изменить UCL\n");
+    printf("5 - Изменить границы нормы\n");
+    printf("6 - Изменить диапазон X\n");
+    printf("7 - Диагностика модуля массива\n");
+    printf("0 - Выход\n");
+    printf("Ваш выбор: ");
+
+    if (scanf("%d", &item) != 1)
+    {
+        int c;
+        while ((c = getchar()) != '\n' && c != EOF) {}
+        fprintf(stderr, "Ошибка: неверный пункт меню\n");
         return -1;
     }
-    if (mode < 0 || mode > 6) {
-        fprintf(stderr, "Неверный пункт меню!\n");
-        return -1;
-    }
-    return mode;
+
+    return item;
 }

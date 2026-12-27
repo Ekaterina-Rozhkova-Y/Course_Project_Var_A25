@@ -123,14 +123,18 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="arrays.c" />
     <ClCompile Include="Function.c" />
     <ClCompile Include="Main.c" />
+    <ClCompile Include="stats.c" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="temp.txt" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="arrays.h" />
     <ClInclude Include="Header.h" />
+    <ClInclude Include="stats.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

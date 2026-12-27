@@ -21,12 +21,24 @@
     <ClCompile Include="Function.c">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
+    <ClCompile Include="stats.c">
+      <Filter>Исходные файлы</Filter>
+    </ClCompile>
+    <ClCompile Include="arrays.c">
+      <Filter>Исходные файлы</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <Text Include="temp.txt" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Header.h">
+      <Filter>Исходные файлы</Filter>
+    </ClInclude>
+    <ClInclude Include="stats.h">
+      <Filter>Исходные файлы</Filter>
+    </ClInclude>
+    <ClInclude Include="arrays.h">
       <Filter>Исходные файлы</Filter>
     </ClInclude>
   </ItemGroup>
